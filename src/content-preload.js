@@ -8,6 +8,8 @@
  *      overriding muse-enhance's upstream default 'trusted') — BEFORE enhance boots.
  *   2. Inject the bundled muse-enhance.web.js (original, unmodified) into the
  *      page main world via webFrame.executeJavaScript (bypasses page CSP).
+ *   3. Inject the shell panel stylesheet so the left rail and right status
+ *      panel follow the theme instead of staying native pure black.
  * Only on muse.ai / museai.com. Auth pages get no injection.
  *
  * Later toggles arrive over IPC from the main process and are applied in the
@@ -18,7 +20,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { ipcRenderer, webFrame } = require('electron');
 const { buildPatchScript, modeForToggle, isMuseHost } = require('./approval-config');
-const { firstColor, compositeOver, rgbToHex, isDarkColor } = require('./theme');
+const { parseColor, firstColor, compositeOver, rgbToHex, isDarkColor } = require('./theme');
+const { ensurePanelThemeStyle, applyPanelTheme } = require('./panel-theme');
 
 function initialAutoApprove() {
   const arg = process.argv.find((a) => a.startsWith('--muse-shell-auto-approve='));
@@ -53,8 +56,15 @@ function detectTheme() {
     const rootStyle = getComputedStyle(root);
     const bodyStyle = document.body ? getComputedStyle(document.body) : null;
     const varColor = (name) => firstColor(rootStyle.getPropertyValue(name));
+    // A solid theme background (--mcb-bg-paint as a plain color, e.g.
+    // Claude dark #262624) is the truest chat tone: use it as the backdrop
+    // and first candidate so titlebar/panels keep the warm tint instead of
+    // compositing translucent glass over a neutral near-black guess.
+    // Gradient/image paints are not plain colors and fall through to the
+    // ambient-hint backdrop below.
+    const paintColor = parseColor(rootStyle.getPropertyValue('--mcb-bg-paint'));
     // Backdrop for translucent glass header/side colors.
-    let backdrop = varColor('--mcb-side-bg');
+    let backdrop = paintColor && paintColor.a >= 0.9 ? paintColor : varColor('--mcb-side-bg');
     if (!backdrop || backdrop.a < 0.9) {
       const bodyBg = bodyStyle ? firstColor(bodyStyle.backgroundColor) : null;
       if (bodyBg && bodyBg.a >= 0.9) backdrop = bodyBg;
@@ -72,9 +82,9 @@ function detectTheme() {
       backdrop = darkHint ? { r: 22, g: 22, b: 25, a: 1 } : { r: 247, g: 242, b: 234, a: 1 };
     }
     const candidates = [
+      paintColor,
       varColor('--mcb-header-bg'),
       varColor('--mcb-side-bg'),
-      varColor('--mcb-bg-paint'),
       bodyStyle ? firstColor(bodyStyle.backgroundColor) : null,
       firstColor(rootStyle.backgroundColor),
     ];
@@ -94,6 +104,9 @@ function detectTheme() {
 function reportTheme() {
   const theme = detectTheme();
   if (!theme) return;
+  // Side panels follow the same detected theme (opaque, harmonized);
+  // re-ensuring here also restores the style if the SPA dropped it.
+  try { applyPanelTheme(document, theme); } catch {}
   const key = `${theme.bg}:${theme.dark ? 'dark' : 'light'}`;
   if (key === lastThemeSent) return;
   lastThemeSent = key;
@@ -148,7 +161,11 @@ function boot() {
     if (injected) return;
     injected = true;
     try {
-      webFrame.executeJavaScript(loadEnhanceCode(), false).catch((err) => {
+      webFrame.executeJavaScript(loadEnhanceCode(), false).then(() => {
+        // Shell panel stylesheet goes in after enhance's own styles.
+        try { ensurePanelThemeStyle(document); } catch {}
+        reportTheme();
+      }).catch((err) => {
         console.error('[muse-desktop-enhance] enhance injection failed', err);
       });
     } catch (err) {
