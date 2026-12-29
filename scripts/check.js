@@ -16,6 +16,7 @@ const jsFiles = [
   'src/theme.js',
   'src/theme-button.js',
   'src/panel-theme.js',
+  'src/context-menu.js',
   'src/icon.js',
   'tests/approval-config.test.js',
   'tests/theme-button.test.js',
@@ -23,6 +24,7 @@ const jsFiles = [
   'tests/settings.test.js',
   'tests/theme.test.js',
   'tests/panel-theme.test.js',
+  'tests/context-menu.test.js',
   'tests/icon.test.js',
   'scripts/check.js',
 ];
