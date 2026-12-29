@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Muse Enhance Desktop</title>
+<style>
+  /* Titlebar colors follow the content (enhance) theme via CSS variables
+     set from the main process. Defaults are the light cream tone, matching
+     a fresh install; persisted theme is applied on load, then live updates
+     arrive over IPC when the user switches theme / light-dark. */
+  :root {
+    --tb-bg: #f7f2ea;
+    --tb-fg: #26221e;
+    --tb-muted: rgba(38, 34, 30, .58);
+    --tb-border: rgba(38, 34, 30, .12);
+    --tb-hover: rgba(38, 34, 30, .07);
+    --tb-active: rgba(38, 34, 30, .12);
+    --tb-btn-bg: rgba(38, 34, 30, .04);
+    --tb-btn-border: rgba(38, 34, 30, .18);
+    --tb-dot-off: rgba(38, 34, 30, .42);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body { height: 100%; overflow: hidden; background: var(--tb-bg); }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    color: var(--tb-fg); font-size: 13px;
+    transition: background-color .25s ease, color .25s ease;
+  }
+  #titlebar {
+    height: 42px; display: flex; align-items: center; gap: 10px;
+    padding: 0 6px 0 14px; background: var(--tb-bg);
+    border-bottom: 1px solid var(--tb-border);
+    -webkit-app-region: drag;
+    transition: background-color .25s ease, border-color .25s ease;
+  }
+  .brand { font-weight: 600; letter-spacing: .02em; white-space: nowrap; }
+  .brand .sub { color: var(--tb-muted); font-weight: 400; margin-left: 6px; }
+  .spacer { flex: 1; }
+  #status { color: var(--tb-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px; }
+  button {
+    -webkit-app-region: no-drag;
+    font: inherit; color: inherit; background: transparent; border: 0;
+    border-radius: 8px; cursor: pointer; height: 30px; padding: 0 10px;
+    display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+  }
+  button:hover { background: var(--tb-hover); }
+  button:active { background: var(--tb-active); }
+  /* Theme button: same chrome as the auto-approve toggle, colors come
+     from the titlebar theme variables so it adapts to light/dark. */
+  #themeBtn { border: 1px solid var(--tb-btn-border); background: var(--tb-btn-bg); font-weight: 600; }
+  #themeBtn svg { flex: none; }
+  /* Auto-approve toggle: default OFF (muted), ON is clearly lit green. */
+  #aaBtn { border: 1px solid var(--tb-btn-border); background: var(--tb-btn-bg); }
+  #aaBtn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tb-dot-off); flex: none; }
+  #aaBtn .state { color: var(--tb-muted); font-weight: 600; }
+  #aaBtn.on { border-color: rgba(34, 160, 84, .55); background: rgba(34, 160, 84, .14); }
+  #aaBtn.on .dot { background: #22a054; box-shadow: 0 0 7px rgba(34,160,84,.8); }
+  #aaBtn.on .state { color: #1c8a47; }
+  :root[data-tb-dark="1"] #aaBtn.on .state { color: #4ade80; }
+  .winbtn { width: 42px; padding: 0; justify-content: center; border-radius: 6px; font-size: 12px; }
+  #closeBtn:hover { background: #c42b1c; color: #fff; }
+</style>
+</head>
+<body>
+  <div id="titlebar">
+    <div class="brand">Muse<span class="sub">Enhance Desktop</span></div>
+    <div class="spacer"></div>
+    <div id="status" title=""></div>
+    <button id="themeBtn" title="切换主题：打开外观主题设置，9 套主题浅/深双模任选（快捷键 Alt+B）">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg><span>主题</span>
+    </button>
+    <button id="aaBtn" title="muse-enhance 原有自动审批（只放行可信清单）。默认关闭，点一下开启，再点关闭。注意：muse-guardian 若也在跑，两套会重复处理同一张审批卡。">
+      <span class="dot"></span><span>自动审批</span><span class="state" id="aaState">关</span>
+    </button>
+    <button id="reloadBtn" title="刷新 (Ctrl+R)">⟳</button>
+    <button class="winbtn" id="minBtn" title="最小化">─</button>
+    <button class="winbtn" id="maxBtn" title="最大化 / 还原">▢</button>
+    <button class="winbtn" id="closeBtn" title="关闭到托盘">✕</button>
+  </div>
+<script>
+  const aaBtn = document.getElementById('aaBtn');
+  const aaState = document.getElementById('aaState');
+  const statusEl = document.getElementById('status');
+  let statusTimer = null;
+
+  function applyTheme(theme) {
+    if (!theme || !theme.vars) return;
+    const root = document.documentElement;
+    for (const [name, value] of Object.entries(theme.vars)) {
+      if (name.startsWith('--tb-')) root.style.setProperty(name, String(value));
+    }
+    root.dataset.tbDark = theme.dark ? '1' : '0';
+  }
+  function render(state) {
+    if (state && state.theme) applyTheme(state.theme);
+    const on = Boolean(state && state.autoApprove);
+    aaBtn.classList.toggle('on', on);
+    aaState.textContent = on ? '开' : '关';
+    aaBtn.setAttribute('aria-pressed', String(on));
+  }
+  function showStatus(text) {
+    statusEl.textContent = text || '';
+    statusEl.title = text || '';
+    clearTimeout(statusTimer);
+    if (text) statusTimer = setTimeout(() => { statusEl.textContent = ''; }, 6000);
+  }
+
+  aaBtn.addEventListener('click', async () => render(await window.shell.toggleAutoApprove()));
+  document.getElementById('themeBtn').addEventListener('click', () => window.shell.openTheme());
+  document.getElementById('reloadBtn').addEventListener('click', () => window.shell.reload());
+  document.getElementById('minBtn').addEventListener('click', () => window.shell.minimize());
+  document.getElementById('maxBtn').addEventListener('click', () => window.shell.toggleMaximize());
+  document.getElementById('closeBtn').addEventListener('click', () => window.shell.close());
+  document.getElementById('titlebar').addEventListener('dblclick', (e) => {
+    if (e.target === e.currentTarget) window.shell.toggleMaximize();
+  });
+
+  window.shell.onState(render);
+  window.shell.onTheme(applyTheme);
+  window.shell.onStatus(showStatus);
+  window.shell.getState().then(render);
+</script>
+</body>
+</html>
