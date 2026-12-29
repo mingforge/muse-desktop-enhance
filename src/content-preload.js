@@ -22,6 +22,7 @@ const { ipcRenderer, webFrame } = require('electron');
 const { buildPatchScript, modeForToggle, isMuseHost } = require('./approval-config');
 const { parseColor, firstColor, compositeOver, rgbToHex, isDarkColor } = require('./theme');
 const { ensurePanelThemeStyle, applyPanelTheme } = require('./panel-theme');
+const { buildThemePreserveGuardScript } = require('./theme-preserve');
 
 function initialAutoApprove() {
   const arg = process.argv.find((a) => a.startsWith('--muse-shell-auto-approve='));
@@ -149,6 +150,11 @@ function boot() {
   //    enhance has not booted yet and will read the patched value directly.
   //    Calls are queued in order on the same frame.
   applyToggle(initialAutoApprove(), false);
+
+  // 1b) Theme-preserve guard: upstream theme presets overwrite other
+  // tabs' settings; merge the user's non-color settings back on theme
+  // switches. Must be installed before enhance boots.
+  webFrame.executeJavaScript(buildThemePreserveGuardScript(), false).catch(() => null);
 
   // 2) Inject original muse-enhance (themes etc.), unmodified.
   //    Electron preloads run earlier than userscript document-start:
