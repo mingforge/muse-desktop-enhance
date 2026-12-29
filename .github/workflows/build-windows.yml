@@ -1,0 +1,112 @@
+name: Build Windows portable and Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Decode icon (stored as base64 text in repo)
+        shell: pwsh
+        run: |
+          $b64 = Get-Content assets/icon.png.b64 -Raw
+          [IO.File]::WriteAllBytes('assets/icon.png', [Convert]::FromBase64String($b64))
+
+      - name: Assemble muse-enhance bundle (stored as gzip+base64 parts)
+        run: node scripts/assemble-enhance.js
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Syntax / asset checks
+        run: npm run check
+
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "version=$version"
+
+      - name: Build portable zip (unsigned, icon/metadata kept)
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --win zip --x64 --config.win.signExecutable=false
+
+      - name: Rename artifact to Portable
+        shell: pwsh
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          $zip = Get-ChildItem dist/*.zip | Select-Object -First 1
+          if (-not $zip) { throw 'No zip produced in dist/' }
+          $target = "dist/MuseEnhanceDesktop-Portable-$version.zip"
+          if ($zip.FullName -ne (Join-Path (Get-Location) $target)) {
+            Move-Item $zip.FullName $target -Force
+          }
+          Get-ChildItem dist/*.zip | ForEach-Object { Write-Host "$($_.Name) $($_.Length) bytes" }
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MuseEnhanceDesktop-Portable
+          path: dist/MuseEnhanceDesktop-Portable-*.zip
+          if-no-files-found: error
+
+      - name: Create or update GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          $tag = "v$version"
+          $asset = "dist/MuseEnhanceDesktop-Portable-$version.zip"
+          $notes = @"
+          ## Muse Enhance Desktop $tag（Windows 便携版）
+
+          非官方桌面壳：Electron 窗口加载 muse.ai，注入 muse-enhance（MIT）换主题。
+
+          ### 下载与使用
+          1. 下载下面的 ``MuseEnhanceDesktop-Portable-$version.zip``，解压到有写权限的目录（别放 Program Files）。
+          2. 双击 ``Muse Enhance Desktop.exe``。未做代码签名，SmartScreen 弹提示时点「更多信息 → 仍要运行」。
+          3. 缓存、登录、主题设置都在 exe 旁边的 ``data`` 文件夹里（真便携），删掉整个文件夹即清干净。
+
+          ### 功能
+          - 标题栏「主题」按钮：点开外观主题面板，9 套浅/深主题任选；标题栏颜色跟随主题。
+          - 自动审批按钮**默认关闭**：用的是 muse-enhance 原有功能，你手动点开才是「只放行可信清单」。
+          - 关闭窗口隐藏到托盘；外链用系统浏览器打开；登录状态保存在 ``data`` 里。
+
+          官方 Windows 版的电脑配对 / computer use 等原生能力本壳没有，请保留官方版。
+          "@
+          Set-Content -Path release-notes.md -Value $notes -Encoding utf8
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $asset --clobber
+            gh release edit $tag --title "Muse Enhance Desktop $tag" --notes-file release-notes.md
+          } else {
+            gh release create $tag $asset --title "Muse Enhance Desktop $tag" --notes-file release-notes.md --target $env:GITHUB_SHA
+          }
