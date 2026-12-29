@@ -25,6 +25,7 @@ const {
   shell,
   session,
   nativeImage,
+  clipboard,
 } = require('electron');
 const { classifyUrl } = require('./approval-config');
 const { resolveDataDir } = require('./data-dir');
@@ -32,6 +33,7 @@ const { loadSettings, saveSettings } = require('./settings');
 const { sanitizeTitlebarTheme, paletteForTheme } = require('./theme');
 const { buildOpenThemeScript, themeStatusText } = require('./theme-button');
 const { loadIconImage } = require('./icon');
+const { buildContextMenuTemplate } = require('./context-menu');
 
 const TITLEBAR_HEIGHT = 42;
 const HOME_URL = 'https://muse.ai/';
@@ -172,8 +174,31 @@ function openExternal(url) {
   if (/^https?:\/\//i.test(url)) shell.openExternal(url).catch(() => {});
 }
 
+/**
+ * Right-click menu (Electron has none by default): editable fields get
+ * 剪切/复制/粘贴/全选， selections get 复制， links/images get their actions.
+ * Registered for the content view and every auth popup via guardNavigation.
+ */
+const contextMenuRegistered = new WeakSet();
+function registerContextMenu(webContents) {
+  if (contextMenuRegistered.has(webContents)) return;
+  contextMenuRegistered.add(webContents);
+  webContents.on('context-menu', (_event, params) => {
+    const template = buildContextMenuTemplate(params, {
+      openExternal,
+      copyText: (text) => clipboard.writeText(text),
+      copyImage: (x, y) => webContents.copyImageAt(x, y),
+      saveImage: (url) => webContents.downloadURL(url),
+    });
+    if (!template.length) return;
+    const win = BrowserWindow.fromWebContents(webContents) || mainWindow;
+    Menu.buildFromTemplate(template).popup(win ? { window: win } : {});
+  });
+}
+
 /** Navigation policy: muse + auth hosts stay in-app, everything else external. */
 function guardNavigation(webContents) {
+  registerContextMenu(webContents);
   webContents.on('will-navigate', (event, url) => {
     const kind = classifyUrl(url);
     if (kind === 'muse' || kind === 'auth' || kind === 'internal') return;
