@@ -1,0 +1,54 @@
+{
+  "build": {
+    "appId": "local.muse.desktop.enhance",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "third-party/**/*",
+      "package.json"
+    ],
+    "nsis": {
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "oneClick": false,
+      "perMachine": false,
+      "shortcutName": "Muse Enhance Desktop"
+    },
+    "productName": "Muse Enhance Desktop",
+    "win": {
+      "artifactName": "MuseEnhanceDesktop-Setup-${version}.${ext}",
+      "icon": "assets/icon.png",
+      "target": [
+        {
+          "arch": [
+            "x64"
+          ],
+          "target": "nsis"
+        }
+      ]
+    }
+  },
+  "description": "Unofficial Windows desktop shell for muse.ai with muse-enhance themes and a default-off auto-approve toggle button",
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "license": "MIT",
+  "main": "src/main.js",
+  "name": "muse-desktop-enhance",
+  "private": true,
+  "scripts": {
+    "assemble": "node scripts/assemble-enhance.js",
+    "check": "node scripts/check.js",
+    "dist:win": "electron-builder --win nsis --x64",
+    "pack:win": "electron-builder --win zip --x64 --config.win.signExecutable=false",
+    "start": "electron .",
+    "test": "node --test \"tests/*.test.js\""
+  },
+  "version": "0.1.0"
+}
