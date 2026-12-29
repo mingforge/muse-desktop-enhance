@@ -48,6 +48,33 @@ html:is(.mcb-bg-on, .mcb-panel-on) :is(
 html:is(.mcb-bg-on, .mcb-panel-on) [data-hatch-status-panel-surface] {
   border-color: var(--muse-shell-panel-border) !important;
 }
+/* Native panel descendants carry explicit colors tuned for the native
+   (pure black in dark, mismatched in light) surface — e.g. dark text on a
+   black panel in light themes. Force them to inherit the harmonized
+   panel foreground so text and rail icons stay readable in both tones. */
+html:is(.mcb-bg-on, .mcb-panel-on) :is(
+  ${surfaces}
+) :is(p, span, div, a, li, h1, h2, h3, h4, label, small, strong, svg, button):not(
+  #mcb-root, #mcb-root *, [role="dialog"], [role="dialog"] *,
+  [role="tablist"], [role="tablist"] *
+) {
+  color: inherit !important;
+}
+/* Composer editable text: native color can be near-invisible on themed
+   cream backgrounds in light mode. Force theme foreground + caret. */
+html:is(.mcb-bg-on, .mcb-panel-on) :is(
+  [data-hatch-chat-composer-anchor],
+  [data-mcb-composer-dock="1"]
+) :is(textarea, [contenteditable="true"], [contenteditable=""]) {
+  color: var(--mcb-fg, var(--muse-shell-panel-fg)) !important;
+  caret-color: var(--mcb-accent, var(--muse-shell-panel-fg)) !important;
+}
+html:is(.mcb-bg-on, .mcb-panel-on) :is(
+  [data-hatch-chat-composer-anchor],
+  [data-mcb-composer-dock="1"]
+) :is(textarea, [contenteditable="true"], [contenteditable=""])::placeholder {
+  color: var(--mcb-muted, color-mix(in srgb, var(--muse-shell-panel-fg) 55%, transparent)) !important;
+}
 `.trim();
 }
 
