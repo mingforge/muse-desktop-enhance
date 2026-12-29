@@ -140,3 +140,23 @@ test('classifyUrl: muse/auth stay in-app, others external or blocked', () => {
   assert.equal(classifyUrl('https://muse.ai.evil.example/'), 'external');
   assert.equal(classifyUrl('https://evilmuse.ai/'), 'external');
 });
+
+test('classifyUrl: Meta login chain stays in-app (bootstrap POST must not go external)', () => {
+  // Regression: v0.1.0 sent the OTP form POST to auth.meta.com to the
+  // system browser as a GET, which 404'd on /hatch/session/bootstrap/.
+  assert.equal(classifyUrl('https://auth.meta.com/hatch/session/bootstrap/'), 'auth');
+  assert.equal(classifyUrl('https://auth.muse.ai/'), 'auth');
+  assert.equal(classifyUrl('https://accounts.meta.com/'), 'auth');
+  assert.equal(classifyUrl('https://accountscenter.meta.com/'), 'auth');
+  assert.equal(classifyUrl('https://www.meta.com/'), 'auth');
+  assert.equal(classifyUrl('https://meta.com/'), 'auth');
+  assert.equal(classifyUrl('https://www.facebook.com/login'), 'auth');
+  assert.equal(classifyUrl('https://facebook.com/'), 'auth');
+  assert.equal(classifyUrl('https://m.facebook.com/'), 'auth');
+  assert.equal(classifyUrl('https://www.instagram.com/accounts/login/'), 'auth');
+  // Look-alike Meta hosts must stay external.
+  assert.equal(classifyUrl('https://auth.meta.com.evil.example/hatch/session/bootstrap/'), 'external');
+  assert.equal(classifyUrl('https://evilaith.meta.com/'), 'external');
+  assert.equal(classifyUrl('https://authmeta.com/'), 'external');
+  assert.equal(classifyUrl('https://facebook.com.evil.example/'), 'external');
+});
