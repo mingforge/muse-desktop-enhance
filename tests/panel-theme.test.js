@@ -40,8 +40,18 @@ test('stylesheet targets side surfaces only, with enhance-var fallback', () => {
   assert.match(css, /--mcb-side-bg/);
   assert.match(css, /--mcb-glass-side/);
   assert.match(css, /background-color: var\(--muse-shell-panel-bg\) !important/);
-  // Must not repaint enhance settings, approval cards or the composer.
-  assert.doesNotMatch(css, /mcb-settings|approval|composer/);
+  // Panel descendants inherit the harmonized foreground (light-theme
+  // black-panel/dark-text bug), rail icons included via svg.
+  assert.match(css, /color: inherit !important/);
+  assert.match(css, /svg, button/);
+  // Composer editable text forced to theme foreground with accent caret.
+  assert.match(css, /data-hatch-chat-composer-anchor/);
+  assert.match(css, /textarea, \[contenteditable="true"\]/);
+  assert.match(css, /color: var\(--mcb-fg, var\(--muse-shell-panel-fg\)\) !important/);
+  assert.match(css, /caret-color: var\(--mcb-accent/);
+  assert.match(css, /::placeholder/);
+  // Must not repaint enhance settings or approval cards.
+  assert.doesNotMatch(css, /mcb-settings|approval/);
 });
 
 function fakeDoc() {
