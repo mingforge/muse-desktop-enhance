@@ -17,6 +17,21 @@
 const STORE_KEY = 'muse-chat-beautify:v1';
 const MUSE_HOSTS = new Set(['muse.ai', 'museai.com']);
 const AUTH_HOSTS = new Set([
+  // Meta / Muse login chain: muse.ai hands off to auth.meta.com, whose
+  // OTP form POSTs to /hatch/session/bootstrap/ — that POST must stay
+  // in-app; sending it to the system browser as a GET 404s.
+  'auth.meta.com',
+  'auth.muse.ai',
+  'accounts.meta.com',
+  'accountscenter.meta.com',
+  'www.meta.com',
+  'meta.com',
+  'www.facebook.com',
+  'facebook.com',
+  'm.facebook.com',
+  'www.instagram.com',
+  'instagram.com',
+  'accounts.instagram.com',
   'accounts.google.com',
   'appleid.apple.com',
   'login.microsoftonline.com',
